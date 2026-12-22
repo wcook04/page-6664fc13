@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f8f0e2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1c1526" media="(prefers-color-scheme: dark)">
+  <title>Private page</title>
+  <link rel="icon" href="data:,">
+  <style>
+    /* Colours, type and spacing are the walkthrough's own, from frontend/shared/tokens.css. */
+    :root { color-scheme: light; --ground: #f8f0e2; --surface: #fffdf7; --ink: #191520; --ink-2: #544d5d; --rule-control: #938067; --fail: #a04034; }
+    @media (prefers-color-scheme: dark) { :root { color-scheme: dark; --ground: #1c1526; --surface: #272132; --ink: #f2e6d4; --ink-2: #bcb8c6; --rule-control: #787383; --fail: #ea8470; } }
+    * { box-sizing: border-box; margin: 0; }
+    body { min-height: 100svh; display: grid; place-items: center; padding: 1.5rem; background: var(--ground); color: var(--ink); font: 1.0625rem/1.5 "Source Sans 3", -apple-system, "Segoe UI", sans-serif; }
+    main { width: min(100%, 25rem); padding-bottom: 8vh; }
+    h1 { font: 400 1.75rem/1.25 "STIX Two Text", Georgia, serif; letter-spacing: -0.01em; }
+    p { margin-top: 0.5rem; color: var(--ink-2); text-wrap: pretty; }
+    form { margin-top: 1.5rem; }
+    label { display: block; font-weight: 600; margin-bottom: 0.25rem; }
+    input, button { font: inherit; min-height: 2.75rem; border-radius: 8px; }
+    input { width: 100%; padding: 0 0.75rem; color: var(--ink); background: var(--surface); border: 1px solid var(--rule-control); }
+    button { margin-top: 0.75rem; padding: 0 1.25rem; font-weight: 600; color: var(--ground); background: var(--ink); border: 0; cursor: pointer; }
+    button:disabled { opacity: .7; cursor: default; }
+    :is(input, button):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+    #note { min-height: 1.5em; } #note[data-bad] { color: var(--fail); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>This page is private</h1>
+    <p>Enter the password to open it.</p>
+    <form id="form">
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required autofocus aria-describedby="note">
+      <button id="open">Open the page</button>
+      <p id="note" role="status"></p>
+    </form>
+    <noscript><p>This page needs JavaScript to open.</p></noscript>
+  </main>
+  <script>
+  (() => {
+    // page.bin is a 16-byte salt, a 12-byte nonce, then the page encrypted with AES-256-GCM.
+    const el = id => document.getElementById(id), note = (text, bad) => { el('note').textContent = text; el('note').toggleAttribute('data-bad', !!bad) }
+    const file = fetch('page.bin').then(r => { if (!r.ok) throw Error(r.status); return r.arrayBuffer() })
+    file.catch(() => {})
+    el('form').addEventListener('submit', async event => {
+      event.preventDefault()
+      el('open').disabled = true; note('Opening…')
+      let data, html
+      try { data = new Uint8Array(await file) } catch { note('The page did not download. Reload and try again.', true); el('open').disabled = false; return }
+      try {
+        const typed = new TextEncoder().encode(el('password').value.replace(/\s/g, ''))
+        const base = await crypto.subtle.importKey('raw', typed, 'PBKDF2', false, ['deriveKey'])
+        const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: data.slice(0, 16), iterations: 1000000 }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt'])
+        html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(16, 28) }, key, data.slice(28)))
+      } catch { note('That password did not work. Try again.', true); el('open').disabled = false; el('password').select(); return }
+      document.open(); document.write(html); document.close()
+    })
+  })()
+  </script>
+</body>
+</html>
